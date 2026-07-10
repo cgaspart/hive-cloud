@@ -470,13 +470,13 @@ git commit -m "Add mesh shared state and helpers"
 Wires three in-memory servers. Since `meshState` is a module singleton, the test models each server by swapping state via a small harness: we instead test the aggregation logic directly against one server whose peers are fakes that emulate downstream replies.
 
 ```ts
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { resetMeshState, meshState } from '../internals/mesh/state';
-import { meshCountHolders, receiveCountReply } from '../internals/mesh/queries';
+import { meshCountHolders } from '../internals/mesh/queries';
 import { decodeQuery, encodeCountReply } from '../internals/mesh/protocol';
 import { routeMesh } from '../internals/mesh/router';
 import { chunkIdToString } from 'commons';
-import { chunk_id_size } from 'hiveCodes';
+import { chunk_id_size, mesh_count_timeout } from 'hiveCodes';
 
 const CHUNK = chunkIdToString(new Uint8Array(chunk_id_size).map((_, i) => i));
 
@@ -505,9 +505,12 @@ describe('mesh holder counting', () => {
     });
 
     it('resolves on timeout when a peer never replies', async () => {
+        vi.useFakeTimers();
         meshState.peers.set('silent', { id: 'silent', send: () => {} });
-        const total = await meshCountHolders(CHUNK, 1);
-        expect(total).toBe(1); // only local, peer timed out
+        const p = meshCountHolders(CHUNK, 1);
+        await vi.advanceTimersByTimeAsync(mesh_count_timeout + 10);
+        expect(await p).toBe(1); // only local, peer timed out
+        vi.useRealTimers();
     });
 });
 ```
@@ -769,13 +772,13 @@ git commit -m "Extract fetchFromLocalClients from send_chunk handler"
 - [ ] **Step 1: Write the failing test** — `src/tests/meshFetch.test.ts`
 
 ```ts
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { resetMeshState, meshState } from '../internals/mesh/state';
 import { meshFetchChunk, setLocalFetcher } from '../internals/mesh/queries';
 import { routeMesh } from '../internals/mesh/router';
 import { decodeQuery, encodeFetchReply } from '../internals/mesh/protocol';
 import { chunkIdToString, stringToChunkId } from 'commons';
-import { chunk_id_size, chunk_header_size, chunk_size } from 'hiveCodes';
+import { chunk_id_size, chunk_header_size, chunk_size, mesh_fetch_timeout } from 'hiveCodes';
 
 const CHUNK = chunkIdToString(new Uint8Array(chunk_id_size).map((_, i) => (i * 5) % 251));
 
@@ -803,8 +806,12 @@ describe('mesh chunk fetch', () => {
     });
 
     it('returns null when no peer holds it', async () => {
+        vi.useFakeTimers();
         meshState.peers.set('empty', { id: 'empty', send: () => {} });
-        expect(await meshFetchChunk(CHUNK)).toBeNull();
+        const p = meshFetchChunk(CHUNK);
+        await vi.advanceTimersByTimeAsync(mesh_fetch_timeout + 10);
+        expect(await p).toBeNull();
+        vi.useRealTimers();
     });
 });
 ```
@@ -932,7 +939,7 @@ git commit -m "Add cross-server chunk fetch with path-back replies"
 
 ```ts
 import { describe, expect, it, beforeEach } from 'vitest';
-import { resetMeshState, meshState } from '../internals/mesh/state';
+import { resetMeshState, meshState, alreadySeen } from '../internals/mesh/state';
 import { routeMesh } from '../internals/mesh/router';
 import { encodeQuery, decodeCountReply, qidToString } from '../internals/mesh/protocol';
 import { enums, chunk_id_size } from 'hiveCodes';
@@ -943,25 +950,25 @@ describe('mesh loop termination', () => {
     it('answers a re-seen count query with 0 and does not forward it', () => {
         const replies: number[] = [];
         meshState.peers.set('src', { id: 'src', send: (b) => replies.push(decodeCountReply(b).count) });
-        meshState.peers.set('other', { id: 'other', send: () => { throw new Error('must not forward'); } });
+        meshState.peers.set('other', { id: 'other', send: () => { throw new Error('must not forward a re-seen query'); } });
 
         const qid = new Uint8Array(16).fill(1);
-        const chunkId = new Uint8Array(chunk_id_size);
-        const frame = encodeQuery(enums.mesh.query_count, qid, 4, chunkId);
+        alreadySeen(qidToString(qid)); // the query already came around the cycle once
 
-        routeMesh(frame, 'src');                       // first sight: handled (forwards to 'other' via query, replies later)
-        // Second, identical query id from the cycle:
-        meshState.peers.set('other', { id: 'other', send: () => {} }); // relax the guard for 2nd call path
-        routeMesh(frame, 'src');                       // re-seen: immediate 0 reply, no forward
-        expect(replies).toContain(0);
+        const frame = encodeQuery(enums.mesh.query_count, qid, 4, new Uint8Array(chunk_id_size));
+        routeMesh(frame, 'src'); // re-seen → immediate 0 reply to 'src', never forwards to 'other'
+        expect(replies).toEqual([0]);
     });
 
     it('does not forward a ttl=0 query', () => {
+        let forwarded = false;
         meshState.peers.set('src', { id: 'src', send: () => {} });
-        meshState.peers.set('down', { id: 'down', send: () => { throw new Error('must not forward at ttl 0'); } });
+        meshState.peers.set('down', { id: 'down', send: () => { forwarded = true; } });
+
         const qid = new Uint8Array(16).fill(2);
         const frame = encodeQuery(enums.mesh.query_count, qid, 0, new Uint8Array(chunk_id_size));
-        routeMesh(frame, 'src'); // ttl 0 → replies local only, never sends to 'down'
+        routeMesh(frame, 'src'); // ttl 0 → replies local only, never sends downstream
+        expect(forwarded).toBe(false);
     });
 });
 ```
