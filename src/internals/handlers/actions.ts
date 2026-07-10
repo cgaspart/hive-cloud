@@ -2,6 +2,7 @@ import { WebSocket } from '@fastify/websocket';
 import { chunkIdToString } from 'commons';
 import { categories, chunk_id_size, chunk_start_redundancy, enums } from 'hiveCodes';
 import { fetchFromLocalClients } from '../mesh/localFetch';
+import { meshFetchChunk } from '../mesh/queries';
 
 const actionsSet = new Set(Object.values(enums.client.actions));
 
@@ -31,11 +32,12 @@ export const clientActionsHandlers = {
         const wantedChunkIdStr = chunkIdToString(wantedChunkId);
 
         const local = await fetchFromLocalClients(wantedChunkIdStr, allClients);
-        if (!local) return;
+        const found = local || await meshFetchChunk(wantedChunkIdStr);
+        if (!found) return;
 
-        const payload = new Uint8Array(1 + local.length);
+        const payload = new Uint8Array(1 + found.length);
         payload[0] = enums.client.actions.send_chunk;
-        payload.set(local, 1);
+        payload.set(found, 1);
         wsClient.send(payload);
     }
 };

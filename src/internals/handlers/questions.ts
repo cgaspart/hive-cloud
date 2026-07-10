@@ -2,6 +2,7 @@ import { WebSocket } from '@fastify/websocket';
 import { categories, chunk_id_size, enums } from 'hiveCodes';
 import { numberToUint8Array } from '../bitwise';
 import { chunkIdToString } from 'commons';
+import { meshCountHolders } from '../mesh/queries';
 
 const questionsSet = new Set(Object.values(enums.client.questions));
 
@@ -23,9 +24,8 @@ export const clientQuestionsHandlers = {
             }
         }
         
-        const totalHolders = [...allClients].filter(client => client?.hive?.hasChunks?.has(chunkId)).length;
-        
-        // We don't wait for an answer. Since this is part of a repeated query, the server will always have ~almost~ live informations.
+        const localCount = [...allClients].filter(client => client?.hive?.hasChunks?.has(chunkId)).length;
+        const totalHolders = await meshCountHolders(chunkId, localCount);
 
         const answer = new Uint8Array(1 + chunk_id_size + 3);
         answer[0] = enums.client.questions.total_clients_having_chunk;
