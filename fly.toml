@@ -6,6 +6,11 @@
 app = 'hive-cloud'
 primary_region = 'cdg'
 
+[env]
+  # Comma-separated wss URLs of the OTHER machines' /mesh endpoints.
+  # Set per environment, e.g. HIVE_PEERS = "wss://hive-cloud.fly.dev/mesh"
+  # HIVE_SELF is this machine's own /mesh URL, excluded from gossip.
+
 [build]
 [http_service]
   internal_port = 8080
