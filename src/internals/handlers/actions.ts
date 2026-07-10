@@ -18,7 +18,8 @@ export const clientActionsHandlers = {
         
         for (const client of allClients) {
             if (askedTo > chunk_start_redundancy) return;
-            
+            if (!client.hive) continue;
+
             const clientHasCapacity = ((client.hive.totalStorage || 0) - (client.hive.usedStorage || 0)) > 0;
             if (!clientHasCapacity) continue;
 

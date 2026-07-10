@@ -19,6 +19,7 @@ export const clientQuestionsHandlers = {
         broadcast.set(buffer.subarray(1), 1);
         
         for (const client of allClients) {
+            if (!client.hive) continue;
             if (!client.hive.hasChunks?.has(chunkId)) {
                 client.send(broadcast);
             }

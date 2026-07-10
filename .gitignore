@@ -35,4 +35,6 @@ yarn-error.log*
 *.tsbuildinfo
 
 # vim mid-edit files
-.*.*~.superpowers/
+.*.*~
+
+.superpowers/

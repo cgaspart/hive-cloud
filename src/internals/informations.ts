@@ -23,10 +23,13 @@ export async function broadcastHiveInformations(fastify: FastifyInstance) {
     tmpHiveInformations.totalStorageCapacity = 0;
     tmpHiveInformations.totalUsedCapacity = 0;
 
-    const totalConnectedClients = fastify.websocketServer.clients.size;
+    let totalConnectedClients = 0;
+    fastify.websocketServer.clients.forEach((client) => {
+        if ((client as WebSocket).hive) totalConnectedClients++;
+    });
 
     fastify.websocketServer.clients.forEach((client) => {
-        if (client.readyState !== OPEN) return;
+        if (client.readyState !== OPEN || !(client as WebSocket).hive) return;
 
         const payload = new Uint8Array(13);
         payload[0] = enums.server.infos;
@@ -39,6 +42,7 @@ export async function broadcastHiveInformations(fastify: FastifyInstance) {
     });
 
     fastify.websocketServer.clients.forEach(client => {
+        if (!(client as WebSocket).hive) return;
         (client as WebSocket).hive.sentInformations = false;
     })
 

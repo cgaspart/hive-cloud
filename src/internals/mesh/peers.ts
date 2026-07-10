@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { WebSocket as WsClient } from 'ws';
 import { randomBytes } from 'crypto';
 import { enums, mesh_gossip_interval } from 'hiveCodes';
-import { meshState, Peer } from './state';
+import { meshState, Peer, sweepSeen } from './state';
 import { routeMesh } from './router';
 import { encodePeerHello, decodePeerHello, encodePeerList, decodePeerList, qidToString } from './protocol';
 
@@ -100,5 +100,7 @@ export function startMesh(fastify: FastifyInstance): void {
         for (const p of meshState.peers.values()) p.send(list);
         // Dial any known peer we're not yet connected to (best-effort mesh fill).
         for (const addr of meshState.knownPeers) dial(addr);
+        // Bound seenQueries growth by evicting expired entries on the same cadence.
+        sweepSeen(Date.now());
     }, mesh_gossip_interval);
 }

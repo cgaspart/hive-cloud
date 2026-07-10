@@ -17,7 +17,7 @@ export async function fetchFromLocalClients(
     askClientPayload.set(wantedChunkId, 1);
 
     const holders = [...allClients].filter(
-        (client) => client.readyState === OPEN && client.hive.hasChunks?.has(wantedChunkIdStr)
+        (client) => client.readyState === OPEN && client.hive?.hasChunks?.has(wantedChunkIdStr)
     );
     if (holders.length === 0) return false;
 
