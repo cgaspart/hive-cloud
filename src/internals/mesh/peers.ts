@@ -33,8 +33,14 @@ type MeshSocket = {
 let selfAddress = '';
 function currentSelfAddress(): string { return selfAddress; }
 
+// Addresses with a live or in-flight outgoing connection (opened via dial()).
+// Prevents re-dialing the same address every gossip tick, which would leak
+// sockets and let a stale connection's close handler evict a newer peer entry.
+const dialingAddresses = new Set<string>();
+
 function attachSocket(ws: MeshSocket, selfHelloSent: boolean): void {
     let peerId: string | null = null;
+    let registeredPeer: Peer | null = null;
     if (!selfHelloSent) ws.send(encodePeerHello(meshState.serverId));
     ws.on('message', (data: Buffer) => {
         const frame = new Uint8Array(data);
@@ -42,7 +48,7 @@ function attachSocket(ws: MeshSocket, selfHelloSent: boolean): void {
             const helloId = qidToString(decodePeerHello(frame));
             if (helloId === qidToString(meshState.serverId)) return; // self; ignore
             peerId = helloId;
-            registerPeer(peerId, (bytes) => ws.send(bytes));
+            registeredPeer = registerPeer(peerId, (bytes) => ws.send(bytes));
             ws.send(encodePeerList([...meshState.knownPeers]));
             return;
         }
@@ -52,15 +58,28 @@ function attachSocket(ws: MeshSocket, selfHelloSent: boolean): void {
         }
         if (peerId) routeMesh(frame, peerId);
     });
-    ws.on('close', () => { if (peerId) meshState.peers.delete(peerId); });
-    ws.on('error', () => { if (peerId) meshState.peers.delete(peerId); });
+    // Only evict the peers entry if it still points at THIS socket's peer —
+    // a stale socket's close/error firing after a newer connection replaced
+    // it must not delete the live entry.
+    const cleanupPeer = () => {
+        if (peerId && registeredPeer && meshState.peers.get(peerId) === registeredPeer) {
+            meshState.peers.delete(peerId);
+        }
+    };
+    ws.on('close', cleanupPeer);
+    ws.on('error', cleanupPeer);
 }
 
 function dial(address: string): void {
+    if (dialingAddresses.has(address)) return;
+    dialingAddresses.add(address);
     const ws = new WsClient(address);
     ws.binaryType = 'arraybuffer';
     ws.on('open', () => { ws.send(encodePeerHello(meshState.serverId)); });
     attachSocket(ws as unknown as MeshSocket, true);
+    const releaseAddress = () => { dialingAddresses.delete(address); };
+    ws.on('close', releaseAddress);
+    ws.on('error', releaseAddress);
     ws.on('close', () => setTimeout(() => { if (meshState.knownPeers.has(address)) dial(address); }, 3000));
 }
 
